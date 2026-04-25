@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>巫师牌 Wizard - 在线联机版</title>
+    <style>
+        * {margin:0;padding:0;box-sizing:border-box;font-family:Microsoft Yahei,sans-serif;}
+        :root{
+            --bg:#0f0f23;--cardBg:#1a1a3a;--panel:#222244;
+            --text:#eee;--gold:#ffd700;--red:#ff5577;
+            --blue:#4285f4;--green:#2ecc71;--yellow:#f39c12;
+        }
+        body{background:var(--bg);color:var(--text);min-height:100vh;padding:10px;}
+        .btn{padding:10px 18px;border:none;border-radius:6px;background:var(--red);color:#fff;font-size:15px;cursor:pointer;transition:.2s;margin:3px;}
+        .btn:hover{filter:brightness(1.15);}
+        .btn:disabled{opacity:.4;cursor:not-allowed;}
+        .btn-gray{background:#444;}
+        .btn-green{background:var(--green);}
+        .btn-blue{background:#3498db;}
+        .panel{background:var(--panel);border-radius:10px;padding:15px;margin:10px 0;border:1px solid #333;}
+        h1,h2,h3{color:var(--gold);text-align:center;margin:10px 0;}
+        .flex{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center;}
+        .info-bar{display:flex;gap:20px;flex-wrap:wrap;padding:10px;background:#111;border-radius:8px;margin-bottom:10px;}
+        .card{width:70px;height:100px;border-radius:6px;background:#fff;color:#222;display:flex;flex-direction:column;justify-content:space-between;padding:6px;font-weight:bold;border:2px solid #999;cursor:pointer;transition:.2s;}
+        .card:hover{transform:translateY(-6px);}
+        .card.selected{border:2px solid var(--red);box-shadow:0 0 10px var(--red);}
+        .card-wiz{background:#552288;color:#fff;border-color:var(--gold);}
+        .card-jest{background:#444;color:#ddd;}
+        .card-blue{color:var(--blue);}
+        .card-red{color:#e74c3c;}
+        .card-green{color:var(--green);}
+        .card-yellow{color:var(--yellow);}
+        .ai-area{display:flex;justify-content:space-around;flex-wrap:wrap;margin:15px 0;}
+        .ai-box{padding:10px;background:#1b1b35;border-radius:8px;text-align:center;min-width:120px;position:relative;}
+        .ai-box.active{border:2px solid var(--gold);box-shadow:0 0 8px var(--gold);}
+        .ai-box.starter{border:3px solid #ffd700 !important; background:#3a3a1f !important; box-shadow:0 0 18px #ffd700 !important;}
+        .starter-badge{position:absolute; top:-8px; right:-8px; background:#ffd700; color:#000; padding:2px 6px; border-radius:6px; font-size:12px; font-weight:bold;}
+        .trick-center{min-height:140px;display:flex;justify-content:center;align-items:center;gap:8px;margin:20px 0;}
+        .hand-area{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:15px 0;}
+        .modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:99;}
+        .modal.show{display:flex;}
+        .modal-content{background:var(--cardBg);padding:25px;border-radius:10px;width:90%;max-width:400px;}
+        input,select{padding:10px;width:100%;margin:8px 0;background:#222;border:1px solid #555;color:#fff;border-radius:6px;}
+        .tip-text{color:var(--gold);text-align:center;margin:10px 0;}
+        .card-locked{pointer-events:none;opacity:0.6;}
+        .room-label{color:#0f0;font-weight:bold;text-align:center;margin:5px 0;}
+    </style>
+</head>
+<body>
+
+<!-- 联机入口 -->
+<div id="lobbyModal" class="modal show">
+    <div class="modal-content">
+        <h1>巫师牌 联机版</h1>
+        <input id="myName" placeholder="输入你的昵称" value="玩家">
+        <div class="flex">
+            <button class="btn btn-green" onclick="createRoom()">创建房间</button>
+            <button class="btn btn-blue" onclick="joinRoom()">加入房间</button>
+        </div>
+        <input id="roomIdInput" placeholder="输入房间号（加入时填写）" style="margin-top:10px;">
+    </div>
+</div>
+
+<!-- 叫分弹窗 -->
+<div id="bidModal" class="modal">
+    <div class="modal-content">
+        <h2>预估本轮吃墩</h2>
+        <p class="tip-text">手牌：<span id="bidCardNum">0</span> 张</p>
+        <input type="number" id="bidVal" min="0" max="13" value="0">
+        <div class="flex"><button class="btn" onclick="confirmBid()">确认</button></div>
+    </div>
+</div>
+
+<!-- 游戏主界面 -->
+<div id="gameMain" style="display:none;">
+    <div class="room-label" id="roomLabel">房间号：加载中</div>
+    <div class="info-bar">
+        <div>轮次：<span id="roundTxt">1/10</span></div>
+        <div>王牌：<span id="trumpTxt">无</span></div>
+        <div>阶段：<span id="stageTxt">查看手牌</span></div>
+        <div>总分：<span id="scoreTxt">0</span></div>
+        <button class="btn btn-gray" onclick="restartGame()">重开</button>
+    </div>
+
+    <div class="ai-area" id="aiArea"></div>
+    <div class="panel">
+        <div class="tip-text" id="statusTxt">状态</div>
+        <div class="trick-center" id="trickArea"></div>
+    </div>
+
+    <div class="hand-area" id="handArea"></div>
+    <div class="flex">
+        <button class="btn btn-blue" id="readyBtn" onclick="sendReady()">查看完毕 准备叫分</button>
+        <button class="btn" id="playBtn" disabled onclick="playSelectedCard()">打出选中牌</button>
+    </div>
+</div>
+
+<script>
+// ==============================================
+// 联机配置（使用公共免费 WebSocket 中继服务）
+// ==============================================
+const WS_URL = "wss://echo.websocket.events";
+let ws;
+let roomId = null;
+let myId = Math.random().toString(36).slice(2,8);
+let myName = "玩家";
+let playersOnline = [];
+let isHost = false;
+
+// 游戏规则配置
+const SUIT_LIST = [
+    {key:"B",name:"人类·蓝",cls:"card-blue"},
+    {key:"R",name:"矮人·红",cls:"card-red"},
+    {key:"G",name:"精灵·绿",cls:"card-green"},
+    {key:"Y",name:"巨人·黄",cls:"card-yellow"}
+];
+const DELAY_NORMAL = 1000;
+let game = {
+    players:[], round:1, maxRound:10, trump:null, stage:"wait",
+    leadSuit:null, trick:[], selectedCard:null,
+    globalStartIndex:0, roundStartIndex:0, currentTurnIndex:-1,
+    isOperating:false, readyList:[]
+};
+
+// ==============================================
+// 联机连接
+// ==============================================
+function connect(){
+    ws = new WebSocket(WS_URL);
+    ws.onopen = ()=>{ console.log("联机连接成功"); };
+    ws.onmessage = (e)=>{
+        try{
+            let msg = JSON.parse(e.data);
+            if(msg.room !== roomId) return;
+            handleMessage(msg);
+        }catch{}
+    };
+}
+
+function sendMessage(type, data){
+    if(!ws) return;
+    ws.send(JSON.stringify({
+        room:roomId, from:myId, name:myName, type, data
+    }));
+}
+
+// ==============================================
+// 创建 / 加入房间
+// ==============================================
+function createRoom(){
+    myName = document.getElementById("myName").value || "玩家";
+    roomId = Math.random().toString(36).slice(2,6).toUpperCase();
+    isHost = true;
+    connect();
+    setTimeout(()=>{
+        sendMessage("join",{});
+        document.getElementById("lobbyModal").classList.remove("show");
+        document.getElementById("gameMain").style.display = "block";
+        document.getElementById("roomLabel").innerText = "房间号："+roomId+"（分享给好友）";
+        initGamePlayers();
+        updateUI();
+    },500);
+}
+
+function joinRoom(){
+    myName = document.getElementById("myName").value || "玩家";
+    roomId = document.getElementById("roomIdInput").value.trim().toUpperCase();
+    if(!roomId){ alert("请输入房间号"); return; }
+    isHost = false;
+    connect();
+    setTimeout(()=>{
+        sendMessage("join",{});
+        document.getElementById("lobbyModal").classList.remove("show");
+        document.getElementById("gameMain").style.display = "block";
+        document.getElementById("roomLabel").innerText = "房间号："+roomId;
+    },500);
+}
+
+// ==============================================
+// 消息处理（联机核心）
+// ==============================================
+function handleMessage(msg){
+    switch(msg.type){
+        case "join":
+            addOnlinePlayer(msg.from, msg.name); break;
+        case "ready":
+            game.readyList.push(msg.from); checkAllReady(); break;
+        case "gameStart":
+            syncGameStart(msg.data); break;
+        case "bid":
+            syncBid(msg.from, msg.data); break;
+        case "play":
+            syncPlay(msg.from, msg.data); break;
+        case "sync":
+            syncFullGame(msg.data); break;
+    }
+}
+
+// ==============================================
+// 游戏逻辑（联机版完整规则）
+// ==============================================
+function initGamePlayers(){
+    game.players = [];
+    game.players.push({id:myId, name:myName, isMe:true, hand:[], bid:0, win:0, score:0, total:0});
+    game.maxRound = 10;
+}
+
+function addOnlinePlayer(id,name){
+    if(game.players.some(p=>p.id===id)) return;
+    game.players.push({id,name,isMe:id===myId, hand:[], bid:0, win:0, score:0, total:0});
+    updateUI();
+}
+
+function sendReady(){
+    sendMessage("ready",{});
+    document.getElementById("readyBtn").disabled = true;
+}
+
+function checkAllReady(){
+    let all = game.players.every(p=>game.readyList.includes(p.id));
+    if(all && isHost){
+        startRoundOnline();
+    }
+}
+
+// ==============================================
+// 发牌与同步
+// ==============================================
+function createAllCards(){
+    let arr = [];
+    SUIT_LIST.forEach(s=>{for(let i=1;i<=13;i++) arr.push({t:"n",s:s,num:i});});
+    for(let i=0;i<4;i++) arr.push({t:"w"});
+    for(let i=0;i<4;i++) arr.push({t:"j"});
+    for(let i=arr.length-1;i>0;i--){
+        let r = Math.floor(Math.random()*(i+1));
+        [arr[i],arr[r]] = [arr[r],arr[i]];
+    }
+    return arr;
+}
+
+function startRoundOnline(){
+    game.stage = "watch";
+    game.trick = []; game.leadSuit=null; game.selectedCard=null;
+    game.currentTurnIndex=-1; game.isOperating=false;
+    game.players.forEach(p=>{p.hand=[];p.bid=0;p.win=0;p.score=0;});
+    game.roundStartIndex = game.globalStartIndex;
+    let deck = createAllCards();
+    let cnt = game.round;
+    for(let i=0;i<cnt;i++){
+        game.players.forEach(p=>{if(deck.length>0) p.hand.push(deck.pop());});
+    }
+    game.trump = null;
+    if(deck.length>0){
+        let top = deck.pop();
+        if(top.t==="n") game.trump=top.s;
+    }
+    sendMessage("gameStart", game);
+    syncGameStart(game);
+}
+
+function syncGameStart(data){
+    game = JSON.parse(JSON.stringify(data));
+    status(`发牌完成，本轮首发：${game.players[game.roundStartIndex].name}`);
+    updateUI();
+    setTimeout(()=>{
+        openMyBid();
+    },600);
+}
+
+// ==============================================
+// 叫分
+// ==============================================
+function openMyBid(){
+    let me = game.players.find(p=>p.isMe);
+    document.getElementById("bidCardNum").innerText = me.hand.length;
+    document.getElementById("bidVal").max = me.hand.length;
+    document.getElementById("bidVal").value=0;
+    document.getElementById("bidModal").classList.add("show");
+}
+
+function confirmBid(){
+    let me = game.players.find(p=>p.isMe);
+    let v = +document.getElementById("bidVal").value;
+    v = Math.max(0, Math.min(me.hand.length, v));
+    document.getElementById("bidModal").classList.remove("show");
+    sendMessage("bid", v);
+}
+
+function syncBid(pid, val){
+    let p = game.players.find(x=>x.id===pid);
+    if(p) p.bid = val;
+    let allBid = game.players.every(x=>x.bid!==null&&x.bid!==undefined);
+    if(allBid){
+        game.stage = "play";
+        status("叫分结束，开始轮流出牌");
+        updateUI();
+        setTimeout(nextPlayerPlay, DELAY_NORMAL);
+    }
+    updateUI();
+}
+
+// ==============================================
+// 出牌流程
+// ==============================================
+function nextPlayerPlay(){
+    if(game.stage!=="play"||game.isOperating) return;
+    if(game.trick.length >= game.players.length){
+        setTimeout(resolveTrick, DELAY_NORMAL*1.5); return;
+    }
+    game.isOperating = true;
+    let total = game.players.length;
+    let now = (game.roundStartIndex + game.trick.length) % total;
+    game.currentTurnIndex = now;
+    let curr = game.players[now];
+    highlightPlayer(now);
+    if(curr.isMe){
+        status("轮到你出牌");
+        updateUI();
+        game.isOperating = false;
+        return;
+    }
+    status(`轮到 ${curr.name} 出牌`);
+    setTimeout(()=>{
+        if(!curr.isMe && isHost){
+            let card = aiPickCard(curr);
+            sendMessage("play", card);
+            syncPlay(curr.id, card);
+        }
+    },800);
+}
+
+function aiPickCard(p){
+    let h = p.hand;
+    if(game.leadSuit){
+        let s = h.filter(c=>c.t==="n"&&c.s.key===game.leadSuit.key);
+        if(s.length) return s[0];
+    }
+    let w = h.find(c=>c.t==="w"); if(w) return w;
+    let n = h.filter(c=>c.t==="n");
+    if(n.length){n.sort((a,b)=>b.num-a.num); return n[0];}
+    return h[0];
+}
+
+function selectHandCard(card){
+    if(game.stage!=="play") return;
+    let me = game.players.findIndex(p=>p.isMe);
+    if(game.currentTurnIndex!==me) return;
+    game.selectedCard = card;
+    updateUI();
+}
+
+function playSelectedCard(){
+    let me = game.players.findIndex(p=>p.isMe);
+    if(game.currentTurnIndex!==me||!game.selectedCard) return;
+    sendMessage("play", game.selectedCard);
+    syncPlay(game.players[me].id, game.selectedCard);
+}
+
+function syncPlay(pid, card){
+    let p = game.players.find(x=>x.id===pid);
+    if(!p||!card) return;
+    let idx = p.hand.findIndex(x=>x.uid===card.uid);
+    if(idx>-1) p.hand.splice(idx,1);
+    if(game.trick.length===0 && card.t==="n") game.leadSuit=card.s;
+    game.trick.push({p,p:p,c:card});
+    game.selectedCard=null;
+    clearHighlight();
+    game.isOperating=false;
+    updateUI();
+    setTimeout(nextPlayerPlay, DELAY_NORMAL);
+}
+
+// ==============================================
+// 胜负结算
+// ==============================================
+function resolveTrick(){
+    let w = calcWinner(); w.win++;
+    status(`${w.name} 赢下本墩`);
+    game.roundStartIndex = game.players.indexOf(w);
+    game.trick=[]; game.leadSuit=null;
+    let done = game.players.every(p=>p.hand.length===0);
+    if(done){ roundEnd(); }
+    else { setTimeout(nextPlayerPlay, DELAY_NORMAL); }
+}
+
+function calcWinner(){
+    let list = game.trick;
+    let wiz = list.find(x=>x.c.t==="w"); if(wiz) return wiz.p;
+    let j = list.every(x=>x.c.t==="j"); if(j) return list[0].p;
+    let t = list.filter(x=>x.c.t==="n"&&x.c.s.key===game.trump?.key);
+    if(t.length){t.sort((a,b)=>b.c.num-a.c.num); return t[0].p;}
+    let l = list.filter(x=>x.c.t==="n"&&x.c.s.key===game.leadSuit?.key);
+    l.sort((a,b)=>b.c.num-a.c.num); return l[0].p;
+}
+
+function roundEnd(){
+    game.players.forEach(p=>{
+        let d = Math.abs(p.bid-p.win);
+        p.score = d===0 ? 20+p.win*10 : -10*d;
+        p.total += p.score;
+    });
+    game.globalStartIndex = (game.globalStartIndex+1)%game.players.length;
+    game.round++;
+    if(game.round>game.maxRound){ status("游戏结束"); updateUI(); return; }
+    setTimeout(startRoundOnline, 2000);
+}
+
+// ==============================================
+// UI 渲染
+// ==============================================
+function status(t){ document.getElementById("statusTxt").innerText = t; }
+function updateUI(){
+    document.getElementById("roundTxt").innerText = `${game.round}/${game.maxRound}`;
+    document.getElementById("trumpTxt").innerText = game.trump?.name||"无";
+    document.getElementById("stageTxt").innerText = {wait:"等待",watch:"准备",bid:"叫分",play:"出牌",end:"结算"}[game.stage];
+    let me = game.players.find(p=>p.isMe);
+    if(me) document.getElementById("scoreTxt").innerText = me.total;
+
+    let aiHtml = "";
+    game.players.forEach(p=>{
+        aiHtml += `<div class="ai-box ${p.id===game.players[game.roundStartIndex]?.id&&game.trick.length===0?'starter':''}">
+            <div>${p.name} ${p.isMe?'(你)':''}</div>
+            <div>手牌：${p.hand.length}</div>
+            <div>叫分：${p.bid} 赢墩：${p.win}</div>
+        </div>`;
+    });
+    document.getElementById("aiArea").innerHTML = aiHtml;
+
+    let trickHtml = "";
+    game.trick.forEach(t=>trickHtml+=renderCard(t.c));
+    document.getElementById("trickArea").innerHTML = trickHtml;
+
+    let handHtml = "";
+    if(me){
+        let myTurn = game.players[game.currentTurnIndex]?.id === me.id;
+        me.hand.forEach((c,i)=>{
+            c.uid = "c"+i;
+            let sel = game.selectedCard===c ? "selected" : "";
+            let lock = (game.stage!=="play"||!myTurn) ? "card-locked" : "";
+            handHtml += `<div class="card ${getCardClass(c)} ${sel} ${lock}" onclick="selectHandCard(c)">${getCardText(c)}</div>`;
+        });
+    }
+    document.getElementById("handArea").innerHTML = handHtml;
+    document.getElementById("playBtn").disabled = !game.selectedCard;
+}
+
+function getCardClass(c){
+    if(c.t==="w")return"card-wiz";if(c.t==="j")return"card-jest";return c.s.cls;
+}
+function getCardText(c){
+    if(c.t==="w")return"<div>巫师</div>";if(c.t==="j")return"<div>小丑</div>";
+    return`<div>${c.num}</div><div style='font-size:12px'>${c.s.name}</div>`;
+}
+function renderCard(c){
+    return`<div class='card ${getCardClass(c)}' style='width:50px;height:75px'>${getCardText(c)}</div>`;
+}
+
+function highlightPlayer(idx){
+    clearHighlight();
+    let list = document.querySelectorAll(".ai-box");
+    if(list[idx]) list[idx].classList.add("active");
+}
+function clearHighlight(){
+    document.querySelectorAll(".ai-box").forEach(b=>b.classList.remove("active"));
+}
+function restartGame(){ location.reload(); }
+</script>
+</body>
+</html>
